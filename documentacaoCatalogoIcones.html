@@ -1,0 +1,82 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="UTF-8">
+  <title>Documentação | <?= appTitle ?></title>
+  <?!= include('styles'); ?>
+  <style>
+    .doc-card {
+      background: #fff;
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 20px 24px;
+      margin-bottom: 16px;
+      line-height: 1.6;
+    }
+    .doc-card h2 {
+      margin: 0 0 10px;
+      color: var(--navy);
+      font-size: 17px;
+      border-bottom: 2px solid var(--gold);
+      padding-bottom: 6px;
+    }
+    .doc-card code {
+      background: var(--gray-bg);
+      padding: 2px 6px;
+      border-radius: 4px;
+      font-size: 12px;
+    }
+    .doc-card ul, .doc-card ol {
+      margin: 6px 0;
+      padding-left: 20px;
+    }
+  </style>
+</head>
+<body>
+  <header class="topbar">
+    <div class="topbar-inner">
+      <div>
+        <h1>Documentação — Galeria de Ícones SBB</h1>
+        <p class="subtitle">Guia rápido de estrutura, manutenção e publicação no Google Apps Script</p>
+      </div>
+      <div class="topbar-actions">
+        <a href="?" class="btn-outline">← Voltar ao Catálogo</a>
+      </div>
+    </div>
+  </header>
+
+  <main class="container" style="max-width: 960px;">
+    <section class="doc-card">
+      <h2>1. Estrutura de Arquivos no Apps Script</h2>
+      <ul>
+        <li><code>config.gs</code>: guarda o ID da pasta <strong>BD_ICONES</strong>, pastas ignoradas (como <code>Documentação</code>), tipos de imagem aceitos e tempo de cache.</li>
+        <li><code>catalogoIconesgs.gs</code>: lê recursivamente as pastas do Drive, gera os links de miniatura/download e envia e-mails via <code>MailApp</code> com link direto.</li>
+        <li><code>catalogoIcones.html</code>: layout principal em grade, barra de filtros, modal de visualização em tela cheia e modal de envio por e-mail.</li>
+        <li><code>styles.html</code>: paleta institucional (<code>#002B5E</code>, <code>#C69C6D</code>, <code>#FCF8F2</code>, <code>#F4F5F7</code>) e responsividade.</li>
+        <li><code>js.html</code>: preenchimento automático do combo de pastas, busca instantânea, lightbox e integração com WhatsApp/E-mail.</li>
+        <li><code>documentacaoCatalogoIcones.html</code>: este guia de referência.</li>
+      </ul>
+    </section>
+
+    <section class="doc-card">
+      <h2>2. Como a Leitura Automática de Pastas Funciona</h2>
+      <p>O script varre automaticamente a pasta raiz <strong>BD_ICONES</strong> e todas as subpastas internas (exceto as listadas em <code>CONFIG.IGNORED_FOLDERS</code>):</p>
+      <ul>
+        <li>Se você colocar todos os ícones em uma <strong>pasta única</strong>, o seletor exibirá apenas essa pasta.</li>
+        <li>Se você criar <strong>subpastas tematizadas</strong>, cada uma aparecerá automaticamente no seletor com a contagem de ícones.</li>
+        <li>Após subir ou reorganizar arquivos no Drive, clique em <strong>↻ Atualizar</strong> no topo do catálogo para limpar o cache.</li>
+      </ul>
+    </section>
+
+    <section class="doc-card">
+      <h2>3. Permissões e Publicação do WebApp</h2>
+      <ol>
+        <li>Mantenha a pasta <strong>BD_ICONES</strong> compartilhada como <em>Qualquer pessoa com o link → Leitor</em> para que os links de download e WhatsApp funcionem sem bloqueio.</li>
+        <li>No Apps Script, clique em <strong>Implantar → Nova implantação → App da Web</strong>.</li>
+        <li>Em <em>Executar como</em>, escolha <strong>Eu</strong> (sua conta).</li>
+        <li>Em <em>Quem pode acessar</em>, escolha conforme sua necessidade (ex.: <strong>Qualquer pessoa</strong>).</li>
+      </ol>
+    </section>
+  </main>
+</body>
+</html>
