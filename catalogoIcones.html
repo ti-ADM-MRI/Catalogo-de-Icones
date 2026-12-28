@@ -1,0 +1,153 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="UTF-8">
+  <title><?= appTitle ?></title>
+  <?!= include('styles'); ?>
+</head>
+<body>
+  <header class="topbar">
+    <div class="topbar-inner">
+      <div>
+        <h1><?= appTitle ?></h1>
+        <p class="subtitle"><?= appSubtitle ?></p>
+      </div>
+      <div class="topbar-actions">
+        <button id="btnRefresh" class="btn-outline" title="Recarregar pastas e ícones do Drive">↻ Atualizar</button>
+        <a href="?page=docs" class="btn-outline">Documentação</a>
+      </div>
+    </div>
+  </header>
+
+  <main class="container">
+    <section class="stats-bar">
+      <div class="stat-chips" id="statChips">
+        <span class="chip chip-primary" id="chipTotal">Carregando...</span>
+        <span class="chip" id="chipSize">0 MB</span>
+        <span class="chip" id="chipFolders">0 pastas</span>
+        <span class="chip" id="chipDups">0 duplicatas</span>
+        <span class="chip" id="chipUpdated">—</span>
+      </div>
+
+      <div class="controls">
+        <select id="folderFilter" aria-label="Filtrar por pasta ou coleção">
+          <option value="ALL">Todas as pastas</option>
+        </select>
+        <select id="dupFilter" aria-label="Filtrar duplicatas">
+          <option value="ALL">Todos os ícones</option>
+          <option value="DUP_ANY">Grupos duplicados (originais + cópias)</option>
+          <option value="DUP_COPIES">Apenas cópias (candidatos a excluir)</option>
+          <option value="ORIGINALS">Apenas originais de grupo</option>
+        </select>
+        <input type="search" id="searchInput" placeholder="Buscar por nome, código ou resolução...">
+      </div>
+    </section>
+
+    <section id="loadingState" class="loading-state">
+      <div class="spinner"></div>
+      <p>Lendo pastas, hashes e ícones de <strong>BD_ICONES</strong>...</p>
+    </section>
+
+    <section id="emptyState" class="empty-state hidden">
+      <p>Nenhum ícone encontrado para os filtros selecionados.</p>
+    </section>
+
+    <section id="galleryGrid" class="gallery-grid" aria-live="polite"></section>
+  </main>
+
+  <!-- Modal de Visualização em Tamanho Real -->
+  <div id="previewModal" class="modal hidden" role="dialog" aria-modal="true" aria-labelledby="modalTitle">
+    <div class="modal-backdrop" data-close="previewModal"></div>
+    <div class="modal-dialog modal-lg">
+      <div class="modal-header">
+        <div>
+          <span id="modalCode" class="badge-code">#01</span>
+          <h2 id="modalTitle">Ícone</h2>
+        </div>
+        <button class="btn-close" data-close="previewModal" aria-label="Fechar">✕</button>
+      </div>
+      <div class="modal-body preview-body">
+        <div class="preview-image-wrap">
+          <img id="modalImage" src="" alt="">
+        </div>
+        <div class="preview-meta" id="modalMeta"></div>
+      </div>
+      <div class="modal-footer">
+        <a id="modalDownloadBtn" class="btn btn-navy" href="#" target="_blank" rel="noopener">⬇ Baixar</a>
+        <button id="modalEmailBtn" class="btn btn-gold" type="button">✉ Enviar por E-mail</button>
+        <a id="modalWhatsappBtn" class="btn btn-whatsapp" href="#" target="_blank" rel="noopener">WhatsApp</a>
+        <button id="modalTrashBtn" class="btn btn-danger" type="button">🗑 Mover para Lixeira</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Modal Comparativo: Original vs. Cópia -->
+  <div id="compareModal" class="modal hidden" role="dialog" aria-modal="true" aria-labelledby="compareTitle">
+    <div class="modal-backdrop" data-close="compareModal"></div>
+    <div class="modal-dialog modal-xl">
+      <div class="modal-header">
+        <div>
+          <span id="compareGroup" class="badge-code">DUP-01</span>
+          <h2 id="compareTitle">Original vs. Cópia selecionada</h2>
+        </div>
+        <button class="btn-close" data-close="compareModal" aria-label="Fechar">✕</button>
+      </div>
+      <div class="modal-body">
+        <div class="compare-grid">
+          <div class="compare-col compare-orig">
+            <div class="compare-tag">ORIGINAL (MANTER)</div>
+            <div class="preview-image-wrap">
+              <img id="compareOrigImg" src="" alt="">
+            </div>
+            <div class="compare-meta" id="compareOrigMeta"></div>
+          </div>
+          <div class="compare-col compare-copy">
+            <div class="compare-tag compare-tag-copy">CÓPIA SELECIONADA</div>
+            <div class="preview-image-wrap">
+              <img id="compareCopyImg" src="" alt="">
+            </div>
+            <div class="compare-meta" id="compareCopyMeta"></div>
+          </div>
+        </div>
+      </div>
+      <div class="modal-footer">
+        <button id="compareTrashCopyBtn" class="btn btn-danger" type="button">🗑 Mover cópia para Lixeira</button>
+        <button class="btn btn-light" data-close="compareModal" type="button">Fechar</button>
+      </div>
+    </div>
+  </div>
+
+
+  <!-- Modal de Envio por E-mail -->
+  <div id="emailModal" class="modal hidden" role="dialog" aria-modal="true" aria-labelledby="emailModalTitle">
+    <div class="modal-backdrop" data-close="emailModal"></div>
+    <div class="modal-dialog">
+      <div class="modal-header">
+        <h2 id="emailModalTitle">Enviar ícone por E-mail</h2>
+        <button class="btn-close" data-close="emailModal" aria-label="Fechar">✕</button>
+      </div>
+      <form id="emailForm" class="modal-body">
+        <p class="email-item-summary" id="emailItemSummary"></p>
+        <label class="field">
+          <span>E-mail do destinatário *</span>
+          <input type="email" id="emailTo" required placeholder="nome@exemplo.com.br">
+        </label>
+        <label class="field">
+          <span>Mensagem opcional</span>
+          <textarea id="emailMessage" rows="3" placeholder="Ex.: Segue o link para baixar o ícone solicitado."></textarea>
+        </label>
+        <p class="hint">O e-mail será enviado com o <strong>link direto para download</strong> (mais leve e rápido).</p>
+        <div id="emailStatus" class="status-msg hidden"></div>
+        <div class="modal-footer modal-footer-inline">
+          <button type="button" class="btn btn-light" data-close="emailModal">Cancelar</button>
+          <button type="submit" id="emailSubmitBtn" class="btn btn-navy">Enviar link</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <div id="toast" class="toast hidden"></div>
+
+  <?!= include('js'); ?>
+</body>
+</html>
