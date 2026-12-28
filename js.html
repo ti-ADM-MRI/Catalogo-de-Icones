@@ -1,0 +1,363 @@
+<script>
+  (function () {
+    let allItems = [];
+    let selectedItem = null;
+
+    const elGrid = document.getElementById('galleryGrid');
+    const elLoading = document.getElementById('loadingState');
+    const elEmpty = document.getElementById('emptyState');
+    const elFolderFilter = document.getElementById('folderFilter');
+    const elDupFilter = document.getElementById('dupFilter');
+    const elSearch = document.getElementById('searchInput');
+    const elBtnRefresh = document.getElementById('btnRefresh');
+
+    const elChipTotal = document.getElementById('chipTotal');
+    const elChipSize = document.getElementById('chipSize');
+    const elChipFolders = document.getElementById('chipFolders');
+    const elChipDups = document.getElementById('chipDups');
+    const elChipUpdated = document.getElementById('chipUpdated');
+
+    const previewModal = document.getElementById('previewModal');
+    const emailModal = document.getElementById('emailModal');
+    const emailForm = document.getElementById('emailForm');
+    const emailStatus = document.getElementById('emailStatus');
+    const emailSubmitBtn = document.getElementById('emailSubmitBtn');
+    const toast = document.getElementById('toast');
+
+    function showToast(msg) {
+      toast.textContent = msg;
+      toast.classList.remove('hidden');
+      setTimeout(() => toast.classList.add('hidden'), 3000);
+    }
+
+    function openModal(el) { el.classList.remove('hidden'); }
+    function closeModal(el) { el.classList.add('hidden'); }
+
+    document.querySelectorAll('[data-close]').forEach(btn => {
+      btn.addEventListener('click', () => {
+        const target = document.getElementById(btn.getAttribute('data-close'));
+        if (target) closeModal(target);
+      });
+    });
+
+    function buildWhatsAppUrl(item) {
+      const text = [
+        'Olá! Segue o ícone do Catálogo 3D:',
+        '• Arquivo: ' + item.name,
+        '• Coleção: ' + item.folder,
+        '• Download direto: ' + item.downloadUrl,
+        '• Visualizar: ' + item.viewUrl
+      ].join('\n');
+      return 'https://wa.me/?text=' + encodeURIComponent(text);
+    }
+
+    function populateFolderSelect(folders, totalIcons) {
+      const current = elFolderFilter.value || 'ALL';
+      elFolderFilter.innerHTML = '';
+
+      const optAll = document.createElement('option');
+      optAll.value = 'ALL';
+      optAll.textContent = 'Todas as pastas (' + totalIcons + ')';
+      elFolderFilter.appendChild(optAll);
+
+      folders.forEach(f => {
+        const opt = document.createElement('option');
+        opt.value = f.name;
+        opt.textContent = f.name + ' (' + f.count + ')';
+        elFolderFilter.appendChild(opt);
+      });
+
+      if ([...elFolderFilter.options].some(o => o.value === current)) {
+        elFolderFilter.value = current;
+      }
+    }
+
+    function confirmarLixeira(item) {
+      const aviso = item.dupGroup
+        ? 'Mover "' + item.name + '" para a Lixeira do Drive?\nGrupo: ' + item.dupGroup + ' (Original: ' + item.originalName + ' em ' + item.originalFolder + ').'
+        : 'Mover "' + item.name + '" para a Lixeira do Drive? (Você poderá restaurar depois na Lixeira.)';
+
+      if (!window.confirm(aviso)) return;
+
+      showToast('Movendo para a Lixeira...');
+      google.script.run
+        .withSuccessHandler(function (res) {
+          showToast(res.message || 'Movido para a Lixeira.');
+          closeModal(previewModal);
+          loadData(true);
+        })
+        .withFailureHandler(function (err) {
+          showToast('Erro: ' + (err && err.message ? err.message : err));
+        })
+        .moverIconeParaLixeira(item.id);
+    }
+
+    function renderGrid() {
+      const folderVal = elFolderFilter.value;
+      const dupVal = elDupFilter.value;
+      const query = elSearch.value.trim().toLowerCase();
+
+      const filtered = allItems.filter(item => {
+        if (folderVal !== 'ALL' && item.folder !== folderVal) return false;
+        if (dupVal === 'DUP_ANY' && !item.dupGroup) return false;
+        if (dupVal === 'DUP_COPIES' && !item.isDuplicate) return false;
+        if (dupVal === 'ORIGINALS' && !item.isOriginal) return false;
+        if (query) {
+          const hay = (item.code + ' ' + item.name + ' ' + item.folder + ' ' + item.resolution + ' ' + item.dupGroup).toLowerCase();
+          if (!hay.includes(query)) return false;
+        }
+        return true;
+      });
+
+      elGrid.innerHTML = '';
+      if (filtered.length === 0) {
+        elEmpty.classList.remove('hidden');
+        return;
+      }
+      elEmpty.classList.add('hidden');
+
+      const frag = document.createDocumentFragment();
+      filtered.forEach(item => {
+        const card = document.createElement('article');
+        card.className = 'card' + (item.dupGroup ? ' card-dup' : '');
+
+        const thumb = document.createElement('div');
+        thumb.className = 'card-thumb';
+        thumb.title = 'Clique para ampliar ' + item.name;
+        const img = document.createElement('img');
+        img.src = item.thumbUrl;
+        img.alt = item.name;
+        img.loading = 'lazy';
+        thumb.appendChild(img);
+        thumb.addEventListener('click', () => {
+          if (item.isDuplicate) {
+            openCompareModal(item);
+          } else {
+            openPreview(item);
+          }
+        })
+
+        const dupBadge = item.dupGroup
+          ? (item.isOriginal
+              ? '<span class="badge-orig" title="Original do grupo ' + item.dupGroup + '">ORIG ' + item.dupGroup + '</span>'
+              : '<span class="badge-dup" title="Cópia de ' + escapeAttr(item.originalName) + '">DUP ' + item.dupGroup + '</span>')
+          : '';
+
+        const info = document.createElement('div');
+        info.className = 'card-info';
+        info.innerHTML =
+          '<div class="card-top">' +
+            '<span class="badge-code">' + item.code + '</span>' +
+            dupBadge +
+            '<span class="badge-res">' + item.resolution + '</span>' +
+          '</div>' +
+          '<div class="card-name" title="' + escapeAttr(item.name) + '">' + escapeText(item.name) + '</div>' +
+          '<div class="card-meta" title="' + escapeAttr(item.folder) + '">' + escapeText(item.sizeFormatted) + ' • ' + escapeText(item.folder) + '</div>';
+
+        const actions = document.createElement('div');
+        actions.className = 'card-actions';
+
+        const btnDown = document.createElement('a');
+        btnDown.className = 'act-btn';
+        btnDown.href = item.downloadUrl;
+        btnDown.target = '_blank';
+        btnDown.rel = 'noopener';
+        btnDown.textContent = 'Baixar';
+
+        const btnMail = document.createElement('button');
+        btnMail.className = 'act-btn';
+        btnMail.type = 'button';
+        btnMail.textContent = 'E-mail';
+        btnMail.addEventListener('click', () => openEmailModal(item));
+
+        const btnWa = document.createElement('a');
+        btnWa.className = 'act-btn act-wa';
+        btnWa.href = buildWhatsAppUrl(item);
+        btnWa.target = '_blank';
+        btnWa.rel = 'noopener';
+        btnWa.textContent = 'WhatsApp';
+
+        const btnDel = document.createElement('button');
+        btnDel.className = 'act-btn act-del';
+        btnDel.type = 'button';
+        btnDel.title = 'Mover para a Lixeira do Drive';
+        btnDel.textContent = 'Lixeira';
+        btnDel.addEventListener('click', () => confirmarLixeira(item));
+
+        actions.appendChild(btnDown);
+        actions.appendChild(btnMail);
+        actions.appendChild(btnWa);
+        actions.appendChild(btnDel);
+
+        card.appendChild(thumb);
+        card.appendChild(info);
+        card.appendChild(actions);
+        frag.appendChild(card);
+      });
+
+      elGrid.appendChild(frag);
+    }
+
+    function openPreview(item) {
+      selectedItem = item;
+      document.getElementById('modalCode').textContent = item.code;
+      document.getElementById('modalTitle').textContent = item.name;
+      const modalImg = document.getElementById('modalImage');
+      modalImg.src = item.previewUrl;
+      modalImg.alt = item.name;
+
+      const dupInfo = item.dupGroup
+        ? '<span><strong>Duplicata:</strong> ' + escapeText(item.dupGroup) + ' (' + (item.isOriginal ? 'Original' : 'Cópia de ' + escapeText(item.originalName)) + ')</span>'
+        : '';
+
+      document.getElementById('modalMeta').innerHTML =
+        '<span><strong>Coleção:</strong> ' + escapeText(item.folder) + '</span>' +
+        '<span><strong>Resolução:</strong> ' + escapeText(item.resolution) + '</span>' +
+        '<span><strong>Tamanho:</strong> ' + escapeText(item.sizeFormatted) + '</span>' +
+        '<span><strong>Atualizado:</strong> ' + escapeText(item.updatedAt) + '</span>' +
+        dupInfo;
+
+      document.getElementById('modalDownloadBtn').href = item.downloadUrl;
+      document.getElementById('modalWhatsappBtn').href = buildWhatsAppUrl(item);
+      document.getElementById('modalEmailBtn').onclick = () => openEmailModal(item);
+      document.getElementById('modalTrashBtn').onclick = () => confirmarLixeira(item);
+
+      openModal(previewModal);
+    }
+
+    function openEmailModal(item) {
+      selectedItem = item;
+      document.getElementById('emailItemSummary').textContent =
+        item.code + ' — ' + item.name + ' (' + item.resolution + ', ' + item.sizeFormatted + ')';
+      emailStatus.classList.add('hidden');
+      emailForm.reset();
+      openModal(emailModal);
+    }
+
+    emailForm.addEventListener('submit', function (e) {
+      e.preventDefault();
+      if (!selectedItem) return;
+
+      const to = document.getElementById('emailTo').value.trim();
+      const message = document.getElementById('emailMessage').value.trim();
+
+      emailSubmitBtn.disabled = true;
+      emailSubmitBtn.textContent = 'Enviando...';
+      emailStatus.className = 'status-msg hidden';
+
+      google.script.run
+        .withSuccessHandler(function (res) {
+          emailSubmitBtn.disabled = false;
+          emailSubmitBtn.textContent = 'Enviar link';
+          emailStatus.textContent = res.message;
+          emailStatus.className = 'status-msg status-ok';
+          showToast('E-mail enviado!');
+          setTimeout(() => closeModal(emailModal), 1200);
+        })
+        .withFailureHandler(function (err) {
+          emailSubmitBtn.disabled = false;
+          emailSubmitBtn.textContent = 'Enviar link';
+          emailStatus.textContent = 'Erro ao enviar: ' + (err && err.message ? err.message : err);
+          emailStatus.className = 'status-msg status-err';
+        })
+        .enviarIconePorEmail({
+          to: to,
+          message: message,
+          name: selectedItem.name,
+          folder: selectedItem.folder,
+          resolution: selectedItem.resolution,
+          sizeFormatted: selectedItem.sizeFormatted,
+          downloadUrl: selectedItem.downloadUrl,
+          viewUrl: selectedItem.viewUrl
+        });
+    });
+
+    function loadData(forceRefresh) {
+      elLoading.classList.remove('hidden');
+      elEmpty.classList.add('hidden');
+      elGrid.innerHTML = '';
+
+      google.script.run
+        .withSuccessHandler(function (data) {
+          allItems = data.items || [];
+          elChipTotal.textContent = 'Total: ' + data.totalIcons + ' ícones';
+          elChipSize.textContent = 'Peso total: ' + data.totalSizeFormatted;
+          elChipFolders.textContent = data.folders.length + (data.folders.length === 1 ? ' pasta' : ' pastas');
+          elChipDups.textContent = 'Duplicatas: ' + (data.duplicateItems || 0) + ' cópias (' + (data.duplicateGroups || 0) + ' grupos)';
+          elChipUpdated.textContent = 'Atualizado: ' + data.updatedAt;
+
+          populateFolderSelect(data.folders, data.totalIcons);
+          elLoading.classList.add('hidden');
+          renderGrid();
+          if (forceRefresh) showToast('Catálogo atualizado do Drive!');
+        })
+        .withFailureHandler(function (err) {
+          elLoading.innerHTML = '<p style="color:#b91c1c;">Erro ao ler a pasta no Drive: ' + escapeText(err.message || err) + '</p>';
+        })
+        .getCatalogoData(Boolean(forceRefresh));
+    }
+
+    function escapeText(str) {
+      const div = document.createElement('div');
+      div.textContent = String(str || '');
+      return div.innerHTML;
+    }
+
+    function escapeAttr(str) {
+      return String(str || '').replace(/"/g, '&quot;');
+    }
+
+    elFolderFilter.addEventListener('change', renderGrid);
+    elDupFilter.addEventListener('change', renderGrid);
+    elSearch.addEventListener('input', renderGrid);
+    elBtnRefresh.addEventListener('click', () => loadData(true));
+
+    document.addEventListener('keydown', function (e) {
+      if (e.key === 'Escape') {
+        closeModal(compareModal);
+        closeModal(emailModal);
+        closeModal(previewModal);
+      }
+    });
+
+    loadData(false);
+  })();
+
+  const compareModal = document.getElementById('compareModal');
+
+    function formatCompareMeta(item) {
+      return [
+        '<div><strong>Código:</strong> ' + escapeText(item.code) + '</div>',
+        '<div><strong>Arquivo:</strong> ' + escapeText(item.name) + '</div>',
+        '<div><strong>Pasta:</strong> ' + escapeText(item.folder) + '</div>',
+        '<div><strong>Resolução:</strong> ' + escapeText(item.resolution) + '</div>',
+        '<div><strong>Tamanho:</strong> ' + escapeText(item.sizeFormatted) + '</div>',
+        '<div><strong>Atualizado:</strong> ' + escapeText(item.updatedAt) + '</div>'
+      ].join('');
+    }
+
+    function openCompareModal(copyItem) {
+      const origItem = allItems.find(it => it.id === copyItem.originalId) || copyItem;
+      const criterio = copyItem.dupMode === 'hash' ? 'Conteúdo idêntico (SHA-256)' : 'Mesmo nome e tamanho';
+
+      document.getElementById('compareGroup').textContent = copyItem.dupGroup || 'DUP';
+      document.getElementById('compareTitle').textContent = 'Original vs. Cópia — ' + criterio;
+
+      document.getElementById('compareOrigImg').src = origItem.previewUrl;
+      document.getElementById('compareOrigImg').alt = origItem.name;
+      document.getElementById('compareOrigMeta').innerHTML = formatCompareMeta(origItem);
+
+      document.getElementById('compareCopyImg').src = copyItem.previewUrl;
+      document.getElementById('compareCopyImg').alt = copyItem.name;
+      document.getElementById('compareCopyMeta').innerHTML = formatCompareMeta(copyItem);
+
+      const trashBtn = document.getElementById('compareTrashCopyBtn');
+      trashBtn.disabled = copyItem.id === origItem.id;
+      trashBtn.onclick = () => {
+        closeModal(compareModal);
+        confirmarLixeira(copyItem);
+      };
+
+      openModal(compareModal);
+    }
+</script>
